@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>像素机甲对战</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="game-container">
+        <!-- 主菜单 -->
+        <div id="menu" class="screen">
+            <h1 class="game-title">像素机甲对战</h1>
+            <div class="menu-buttons">
+                <button id="startBtn" class="pixel-btn">开始游戏</button>
+                <button id="helpBtn" class="pixel-btn">游戏说明</button>
+            </div>
+            <div id="help" class="help-panel hidden">
+                <h2>操作说明</h2>
+                <div class="controls">
+                    <div class="control-group">
+                        <h3>机甲1 (红方)</h3>
+                        <p>WASD - 移动</p>
+                        <p>J - 攻击</p>
+                        <p>K - 防御</p>
+                    </div>
+                    <div class="control-group">
+                        <h3>机甲2 (青方)</h3>
+                        <p>↑↓←→ - 移动</p>
+                        <p>1 - 攻击</p>
+                        <p>2 - 防御</p>
+                    </div>
+                </div>
+                <p class="rules">先将对手血量打空即可获胜！</p>
+            </div>
+        </div>
+
+        <!-- 游戏界面 -->
+        <div id="game" class="screen hidden">
+            <div class="health-bars">
+                <div class="health-bar-container">
+                    <span class="player-label">红方</span>
+                    <div class="health-bar">
+                        <div id="health1" class="health-fill"></div>
+                    </div>
+                </div>
+                <div class="health-bar-container">
+                    <span class="player-label">青方</span>
+                    <div class="health-bar">
+                        <div id="health2" class="health-fill"></div>
+                    </div>
+                </div>
+            </div>
+            <canvas id="gameCanvas" width="800" height="500"></canvas>
+            <div class="control-hints">
+                <span>红方: WASD移动 J攻击 K防御</span>
+                <span>青方: 方向键移动 1攻击 2防御</span>
+            </div>
+        </div>
+
+        <!-- 游戏结束界面 -->
+        <div id="gameover" class="screen hidden">
+            <h1 id="winnerText" class="game-title">游戏结束!</h1>
+            <div class="menu-buttons">
+                <button id="restartBtn" class="pixel-btn">再来一局</button>
+                <button id="menuBtn" class="pixel-btn">返回主菜单</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="game.js"></script>
+</body>
+</html>
