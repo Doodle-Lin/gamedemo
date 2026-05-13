@@ -1,21 +1,66 @@
-// 游戏核心逻辑
+// 游戏核心逻辑 - Phase 1 优化版
 
+/**
+ * 游戏配置常量
+ */
+const CONFIG = {
+    MECHA: {
+        WIDTH: 48,
+        HEIGHT: 64,
+        SPEED: 4,
+        MAX_HEALTH: 100,
+        ATTACK_DAMAGE: 10,
+        ATTACK_COOLDOWN: 40,
+        ATTACK_DURATION: 15,
+        ATTACK_HIT_FRAME: 14,
+        ATTACK_RANGE: 40,
+        DEFENSE_DAMAGE_REDUCTION: 2,
+    },
+    COLORS: {
+        RED: '#e94560',
+        CYAN: '#00adb5',
+        GROUND: '#0f3460',
+        GRID: '#0f3460',
+        SHIELD: 'rgba(255, 255, 0, 0.3)',
+        ATTACK_EFFECT: '#ff0',
+    },
+    CANVAS: {
+        GRID_SIZE: 32,
+        GROUND_HEIGHT: 40,
+    },
+    DEBUG: {
+        SHOW_HITBOXES: false,
+    },
+    POSITIONS: {
+        MECHA1_START: { x: 100, y: 200 },
+        MECHA2_START: { x: 650, y: 200 },
+    }
+};
+
+/**
+ * 机甲类
+ */
 class Mecha {
     constructor(x, y, color, facing) {
         this.x = x;
         this.y = y;
-        this.width = 48;
-        this.height = 64;
-        this.speed = 4;
-        this.health = 100;
-        this.maxHealth = 100;
+        this.width = CONFIG.MECHA.WIDTH;
+        this.height = CONFIG.MECHA.HEIGHT;
+        this.speed = CONFIG.MECHA.SPEED;
+        this.health = CONFIG.MECHA.MAX_HEALTH;
+        this.maxHealth = CONFIG.MECHA.MAX_HEALTH;
         this.color = color;
         this.facing = facing;
+        
         this.isAttacking = false;
         this.isDefending = false;
         this.attackCooldown = 0;
         this.attackDuration = 0;
+        this.hasHit = false;
         this.animFrame = 0;
+        
+        this.hurtFlash = 0;
+        this.knockbackX = 0;
     }
 
     update(keys, leftKey, rightKey, upKey, downKey, attackKey, defendKey, bounds) {
@@ -42,8 +87,9 @@ class Mecha {
 
         if (keys[attackKey] && this.attackCooldown <= 0 && !this.isDefending) {
             this.isAttacking = true;
-            this.attackDuration = 15;
-            this.attackCooldown = 40;
+            this.attackDuration = CONFIG.MECHA.ATTACK_DURATION;
+            this.attackCooldown = CONFIG.MECHA.ATTACK_COOLDOWN;
+            this.hasHit = false;
         }
 
         if (this.attackCooldown > 0) this.attackCooldown--;
@@ -57,33 +103,49 @@ class Mecha {
         this.x = Math.max(bounds.left, Math.min(bounds.right - this.width, this.x));
         this.y = Math.max(bounds.top, Math.min(bounds.bottom - this.height, this.y));
 
+        if (this.hurtFlash > 0) this.hurtFlash--;
+
+        if (this.knockbackX !== 0) {
+            this.x += this.knockbackX;
+            this.knockbackX *= 0.8;
+            if (Math.abs(this.knockbackX) < 0.5) this.knockbackX = 0;
+        }
+
         this.animFrame++;
     }
 
     getAttackHitbox() {
         if (!this.isAttacking) return null;
         
-        const attackRange = 40;
         if (this.facing === 'right') {
             return {
                 x: this.x + this.width,
                 y: this.y + 10,
-                width: attackRange,
+                width: CONFIG.MECHA.ATTACK_RANGE,
                 height: this.height - 20
             };
         } else {
             return {
-                x: this.x - attackRange,
+                x: this.x - CONFIG.MECHA.ATTACK_RANGE,
                 y: this.y + 10,
-                width: attackRange,
+                width: CONFIG.MECHA.ATTACK_RANGE,
                 height: this.height - 20
             };
         }
     }
 
-    takeDamage(amount) {
-        const damage = this.isDefending ? Math.floor(amount / 2) : amount;
+    takeDamage(amount, fromDirection) {
+        const damage = this.isDefending 
+            ? Math.floor(amount / CONFIG.MECHA.DEFENSE_DAMAGE_REDUCTION) 
+            : amount;
         this.health = Math.max(0, this.health - damage);
+        
+        this.hurtFlash = 10;
+        
+        if (!this.isDefending) {
+            this.knockbackX = fromDirection === 'left' ? -8 : 8;
+        }
+        
         return damage;
     }
 
@@ -99,8 +161,12 @@ class Mecha {
 
         const bobY = Math.sin(this.animFrame * 0.1) * 2;
         
+        if (this.hurtFlash > 0 && this.hurtFlash % 2 === 0) {
+            ctx.globalAlpha = 0.5;
+        }
+        
         if (this.isDefending) {
-            ctx.fillStyle = 'rgba(255, 255, 0, 0.3)';
+            ctx.fillStyle = CONFIG.COLORS.SHIELD;
             ctx.fillRect(-8, -8, this.width + 16, this.height + 16);
         }
 
@@ -119,7 +185,7 @@ class Mecha {
         ctx.fillStyle = this.color;
         if (this.isAttacking) {
             ctx.fillRect(40, 20 + bobY, 24, 8);
-            ctx.fillStyle = '#ff0';
+            ctx.fillStyle = CONFIG.COLORS.ATTACK_EFFECT;
             ctx.fillRect(56, 18 + bobY, 12, 12);
         } else {
             ctx.fillRect(36, 20 + bobY, 12, 8);
@@ -134,6 +200,9 @@ class Mecha {
     }
 }
 
+/**
+ * 游戏主类
+ */
 class Game {
     constructor() {
         this.canvas = document.getElementById('gameCanvas');
@@ -142,14 +211,71 @@ class Game {
         this.keys = {};
         this.winner = null;
         
+        this.domCache = {};
+        this.backgroundCanvas = document.createElement('canvas');
+        this.backgroundCtx = this.backgroundCanvas.getContext('2d');
+        this.backgroundCanvas.width = this.canvas.width;
+        this.backgroundCanvas.height = this.canvas.height;
+        this.backgroundDrawn = false;
+        
+        this.setupDOMCache();
+        this.drawCachedBackground();
         this.setupEventListeners();
         this.initGame();
         this.gameLoop();
     }
 
+    setupDOMCache() {
+        this.domCache = {
+            health1: document.getElementById('health1'),
+            health2: document.getElementById('health2'),
+            winnerText: document.getElementById('winnerText'),
+            help: document.getElementById('help'),
+            screens: {
+                menu: document.getElementById('menu'),
+                game: document.getElementById('game'),
+                gameover: document.getElementById('gameover')
+            }
+        };
+    }
+
+    drawCachedBackground() {
+        this.backgroundCtx.strokeStyle = CONFIG.COLORS.GRID;
+        this.backgroundCtx.lineWidth = 1;
+        
+        for (let x = 0; x < this.canvas.width; x += CONFIG.CANVAS.GRID_SIZE) {
+            this.backgroundCtx.beginPath();
+            this.backgroundCtx.moveTo(x, 0);
+            this.backgroundCtx.lineTo(x, this.canvas.height);
+            this.backgroundCtx.stroke();
+        }
+        
+        for (let y = 0; y < this.canvas.height; y += CONFIG.CANVAS.GRID_SIZE) {
+            this.backgroundCtx.beginPath();
+            this.backgroundCtx.moveTo(0, y);
+            this.backgroundCtx.lineTo(this.canvas.width, y);
+            this.backgroundCtx.stroke();
+        }
+
+        this.backgroundCtx.fillStyle = CONFIG.COLORS.GROUND;
+        this.backgroundCtx.fillRect(0, this.canvas.height - CONFIG.CANVAS.GROUND_HEIGHT, this.canvas.width, CONFIG.CANVAS.GROUND_HEIGHT);
+        
+        this.backgroundDrawn = true;
+    }
+
     initGame() {
-        this.mecha1 = new Mecha(100, 200, '#e94560', 'right');
-        this.mecha2 = new Mecha(650, 200, '#00adb5', 'left');
+        this.mecha1 = new Mecha(
+            CONFIG.POSITIONS.MECHA1_START.x, 
+            CONFIG.POSITIONS.MECHA1_START.y, 
+            CONFIG.COLORS.RED, 
+            'right'
+        );
+        this.mecha2 = new Mecha(
+            CONFIG.POSITIONS.MECHA2_START.x, 
+            CONFIG.POSITIONS.MECHA2_START.y, 
+            CONFIG.COLORS.CYAN, 
+            'left'
+        );
         this.winner = null;
         this.updateHealthBars();
     }
@@ -172,8 +298,7 @@ class Game {
         });
 
         document.getElementById('helpBtn').addEventListener('click', () => {
-            const help = document.getElementById('help');
-            help.classList.toggle('hidden');
+            this.domCache.help.classList.toggle('hidden');
         });
 
         document.getElementById('restartBtn').addEventListener('click', () => {
@@ -187,8 +312,8 @@ class Game {
     }
 
     switchScreen(screenName) {
-        document.querySelectorAll('.screen').forEach(el => el.classList.add('hidden'));
-        document.getElementById(screenName).classList.remove('hidden');
+        Object.values(this.domCache.screens).forEach(el => el.classList.add('hidden'));
+        this.domCache.screens[screenName].classList.remove('hidden');
         this.screen = screenName;
     }
 
@@ -208,15 +333,17 @@ class Game {
         const hitbox1 = this.mecha1.getAttackHitbox();
         const hitbox2 = this.mecha2.getAttackHitbox();
 
-        if (hitbox1 && this.checkCollision(hitbox1, this.mecha2)) {
-            if (this.mecha1.attackDuration === 14) {
-                this.mecha2.takeDamage(10);
+        if (hitbox1 && !this.mecha1.hasHit && this.checkCollision(hitbox1, this.mecha2)) {
+            if (this.mecha1.attackDuration === CONFIG.MECHA.ATTACK_HIT_FRAME) {
+                this.mecha2.takeDamage(CONFIG.MECHA.ATTACK_DAMAGE, 'right');
+                this.mecha1.hasHit = true;
             }
         }
 
-        if (hitbox2 && this.checkCollision(hitbox2, this.mecha1)) {
-            if (this.mecha2.attackDuration === 14) {
-                this.mecha1.takeDamage(10);
+        if (hitbox2 && !this.mecha2.hasHit && this.checkCollision(hitbox2, this.mecha1)) {
+            if (this.mecha2.attackDuration === CONFIG.MECHA.ATTACK_HIT_FRAME) {
+                this.mecha1.takeDamage(CONFIG.MECHA.ATTACK_DAMAGE, 'left');
+                this.mecha2.hasHit = true;
             }
         }
 
@@ -225,11 +352,11 @@ class Game {
         if (this.mecha1.health <= 0) {
             this.winner = '青方';
             this.switchScreen('gameover');
-            document.getElementById('winnerText').textContent = '青方 获胜!';
+            this.domCache.winnerText.textContent = '青方 获胜!';
         } else if (this.mecha2.health <= 0) {
             this.winner = '红方';
             this.switchScreen('gameover');
-            document.getElementById('winnerText').textContent = '红方 获胜!';
+            this.domCache.winnerText.textContent = '红方 获胜!';
         }
     }
 
@@ -241,45 +368,23 @@ class Game {
     }
 
     updateHealthBars() {
-        const health1Bar = document.getElementById('health1');
-        const health2Bar = document.getElementById('health2');
-        health1Bar.style.width = (this.mecha1.health / this.mecha1.maxHealth * 100) + '%';
-        health2Bar.style.width = (this.mecha2.health / this.mecha2.maxHealth * 100) + '%';
+        this.domCache.health1.style.width = (this.mecha1.health / this.mecha1.maxHealth * 100) + '%';
+        this.domCache.health2.style.width = (this.mecha2.health / this.mecha2.maxHealth * 100) + '%';
     }
 
     draw() {
         this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
-        this.drawBackground();
+        this.ctx.drawImage(this.backgroundCanvas, 0, 0);
 
         if (this.screen === 'game' || this.screen === 'gameover') {
             this.mecha1.draw(this.ctx);
             this.mecha2.draw(this.ctx);
             
-            this.drawAttackHitboxes();
+            if (CONFIG.DEBUG.SHOW_HITBOXES) {
+                this.drawAttackHitboxes();
+            }
         }
-    }
-
-    drawBackground() {
-        this.ctx.strokeStyle = '#0f3460';
-        this.ctx.lineWidth = 1;
-        
-        for (let x = 0; x < this.canvas.width; x += 32) {
-            this.ctx.beginPath();
-            this.ctx.moveTo(x, 0);
-            this.ctx.lineTo(x, this.canvas.height);
-            this.ctx.stroke();
-        }
-        
-        for (let y = 0; y < this.canvas.height; y += 32) {
-            this.ctx.beginPath();
-            this.ctx.moveTo(0, y);
-            this.ctx.lineTo(this.canvas.width, y);
-            this.ctx.stroke();
-        }
-
-        this.ctx.fillStyle = '#0f3460';
-        this.ctx.fillRect(0, this.canvas.height - 40, this.canvas.width, 40);
     }
 
     drawAttackHitboxes() {
